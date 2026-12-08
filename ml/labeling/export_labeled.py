@@ -16,6 +16,14 @@ PROCESSED_COLUMNS = (
 )
 LABELED_COLUMNS = (*PROCESSED_COLUMNS, "category")
 DEFAULT_OUT = WORK_DIR / "jobs_labeled.csv"
+DEFAULT_DUP_GROUPS = ROOT / "data" / "processed" / "dup_groups.csv"
+
+
+def _load_dup_groups(path: Path | None) -> dict[str, str]:
+    if path is None or not path.exists():
+        return {}
+    rows = read_offers(path, ("id", "dup_group"))
+    return {row["id"]: row["dup_group"] for row in rows if row["dup_group"].strip()}
 
 
 def _pick_label(row, *, accept_suggested=False):
@@ -32,6 +40,8 @@ def export_labeled(
     work_dir: Path,
     output_path: Path,
     *,
+    dup_groups_path: Path | None = DEFAULT_DUP_GROUPS,
+    dedup_dev: bool = True,
     dev_sample_size: int = 240,
     accept_suggested_dev: bool = False,
     accept_suggested_holdout: bool = False,
@@ -40,6 +50,8 @@ def export_labeled(
     raw_jobs = {row["id"]: row for row in read_offers(input_path, PROCESSED_COLUMNS)}
     holdout_ids = read_holdout(work_dir / HOLDOUT_FILE)
     holdout_set = set(holdout_ids)
+    dup_map = _load_dup_groups(dup_groups_path)
+    holdout_dup_groups = {dup_map[oid] for oid in holdout_ids if oid in dup_map}
 
     dev_rows = read_offers(work_dir / FULL_REVIEW_FILE, FULL_REVIEW_COLUMNS)
     abst_path = work_dir / "abstentions_nemotron.csv"
@@ -54,14 +66,31 @@ def export_labeled(
     )
 
     dev_labeled = []
+    seen_dev_groups = set()
+    skipped_holdout_twins = 0
+    skipped_dev_twins = 0
     for row in dev_rows:
-        if row["id"] in holdout_set:
+        oid = row["id"]
+        if oid in holdout_set:
+            continue
+        grp = dup_map.get(oid)
+        if grp and grp in holdout_dup_groups:
+            skipped_holdout_twins += 1
             continue
         label = _pick_label(row, accept_suggested=accept_suggested_dev)
-        if not label and row["id"] in abst_by_id:
-            label = _pick_label(abst_by_id[row["id"]], accept_suggested=accept_suggested_dev)
+        if not label and oid in abst_by_id:
+            label = _pick_label(abst_by_id[oid], accept_suggested=accept_suggested_dev)
         if label in CATEGORY_GUIDE:
-            dev_labeled.append((row["id"], label))
+            if dedup_dev and grp:
+                if grp in seen_dev_groups:
+                    skipped_dev_twins += 1
+                    continue
+                seen_dev_groups.add(grp)
+            dev_labeled.append((oid, label))
+
+    if dup_map:
+        print(f"Near-duplicate cleanup: removed {skipped_holdout_twins} holdout-group twins, "
+              f"{skipped_dev_twins} within-dev twins.")
 
     if dev_sample_size and len(dev_labeled) > dev_sample_size:
         by_cat = defaultdict(list)
@@ -112,6 +141,9 @@ def main():
     parser.add_argument("--input", type=Path, default=ROOT / "data/processed/jobs.csv")
     parser.add_argument("--work-dir", type=Path, default=WORK_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--dup-groups", type=Path, default=DEFAULT_DUP_GROUPS)
+    parser.add_argument("--no-dedup-dev", action="store_true",
+                        help="Keep multiple dev rows per dup_group (holdout twins are still excluded).")
     parser.add_argument("--dev-sample-size", type=int, default=240,
                         help="Number of dev rows to sample (0 = keep all labeled dev rows).")
     parser.add_argument("--accept-suggested-dev", action="store_true",
@@ -124,6 +156,8 @@ def main():
         args.input,
         args.work_dir,
         args.output,
+        dup_groups_path=args.dup_groups,
+        dedup_dev=not args.no_dedup_dev,
         dev_sample_size=args.dev_sample_size,
         accept_suggested_dev=args.accept_suggested_dev,
         accept_suggested_holdout=args.accept_suggested_holdout,
