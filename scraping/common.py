@@ -158,11 +158,12 @@ def append_raw(rows: list[dict], source: str) -> None:
 
 
 def run_site(source: str, list_pages, parse_offer, max_pages: int, delay: float,
-             save_every: int = 50) -> Path:
+             save_every: int = 50) -> int:
     """Main loop for one site: listing pages -> offer links -> download -> extract -> save.
 
     Offers already in the raw file are not downloaded again, so a second run only
     fetches the new offers (that is what makes the periodic "real-time" refresh cheap).
+    Returns the number of new offers saved.
     """
     fetcher = Fetcher(delay=delay)
     known = already_scraped_urls(source)
@@ -195,4 +196,4 @@ def run_site(source: str, list_pages, parse_offer, max_pages: int, delay: float,
             print(f"[{source}] {n_new} new offers saved so far")
     append_raw(pending, source)
     print(f"[{source}] done: {n_new} new, {n_fail} failed -> {raw_path(source)}")
-    return raw_path(source)
+    return n_new
