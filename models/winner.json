@@ -1,0 +1,5 @@
+{
+  "type": "e5_logreg",
+  "path": "classifier_bundle.joblib",
+  "model_name": "E5-small + LogReg(damp, C=4.0)"
+}
