@@ -95,15 +95,29 @@ farojob-0005,Chargé Marketing Digital,Placeholder Agency,Ariana,Marketing,SIVP,
 
 ### Member A: Data (scraping + cleaning)
 **CRISP phases:** Data Understanding, Data Preparation
-- **Folders:** `scraping/`, `prep/`
-- **Scraping:** one scraper per site (`scraping/keejob.py`, `farojob.py`, `tanitjobs.py`). Each writes `data/raw/<source>.csv` in the contract format.
-  - Use `requests` + `BeautifulSoup` first. Use `playwright` only if a site blocks plain requests or needs JavaScript.
-  - Start with the easiest site. Add a delay between requests. Skip LinkedIn and Facebook (they need a login).
-  - `python -m scraping.run_all` runs all the scrapers.
-- **Cleaning:** `prep/clean.py` merges the raw files, removes duplicates (same title + company), normalizes dates, locations and contract types, and writes `data/processed/jobs.csv`.
-- **Exploration:** `notebooks/eda.ipynb` with charts on offers per site and per day, top companies, locations and salaries. These go in the slides.
-- **Priority:** push a first raw dump (even about 50 offers from one site) **as soon as possible**, because B needs real text to label.
-- **Done when:** at least **300 clean offers** exist, every column is present, `id` is unique, dates are ISO, and the exploration charts are saved.
+- **Folders:** `scraping/`, `prep/`, `data/raw/`, `data/clean/`, `data/processed/`
+
+> **Status (8 Dec): scraping and cleaning DONE, everything is on `main`.**
+> **B: your input file is ready: `data/processed/jobs.csv` (2345 offers).**
+
+The data goes through 3 stages, and each folder has a README with the details:
+
+| Stage | Command | Output | Rows |
+|---|---|---|---|
+| 1. Scraping (raw, not cleaned) | `python -m scraping.run_all` | `data/raw/<site>.csv` | Keejob 841, Tanitjobs 1267, Farojob 342 |
+| 2. Clean each site separately | `python -m prep.clean_sites` | `data/clean/<site>.csv` | 823, 1258, 341 |
+| 3. Merge + global cleaning | `python -m prep.merge` | **`data/processed/jobs.csv`** | **2345** |
+
+- **Scraping:** Keejob and Tanitjobs are read from the JSON-LD `JobPosting` block; Farojob from its HTML. 1-second pause between requests. Re-running only downloads new offers.
+- **Clean per site:** HTML removed, dates as `YYYY-MM-DD`, contract normalized, salary placeholders emptied, reposts removed.
+- **Merge:** titles cleaned (`(H/F)`, `X recrute…`, `| City`), links/emails/phones/emojis removed, location → governorate, short and Arabic-only offers removed, the same offer on several sites removed.
+- **Good to know for B and C:**
+  - `title` and `description` are never empty, so they're safe to use as model input.
+  - `salary` is empty in 71% of offers (sites don't publish it); C should show "Non communiqué".
+  - `contract_type` is empty in 22%.
+  - `location` is a governorate (Tunis, Sousse…), `Toute la Tunisie` or `Étranger`, which makes it ready for C's filter.
+  - Dates are the real publication dates (checked against the live pages). Keejob and Tanitjobs only keep offers for about 30 days; Farojob goes back to 2024.
+- **Still to do (A):** exploration charts (`notebooks/eda.ipynb`) and the Data Understanding / Data Preparation slides.
 
 ### Member B: ML (labeling + model)
 **CRISP phases:** Modeling, Evaluation
