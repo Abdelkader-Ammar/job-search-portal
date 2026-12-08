@@ -48,6 +48,38 @@ Final rows per site: Tanitjobs 1220, Keejob 801, Farojob 324.
 
 Dates range from 2024-04-01 to 2026-12-08 (older offers come from Farojob).
 
+## Near-duplicates: `dup_groups.csv` (for training only)
+
+Made once with `python -m prep.near_duplicates` (not part of the refresh pipeline).
+It flags offers with **almost the same text** using TF-IDF + cosine similarity ≥ 0.9. Nothing is deleted.
+
+The file contains **only the 153 offers that have a near-twin**: `id, dup_group, best_similarity, title, company`. `dup_group` is a number 1, 2, 3… (same number = same group, 1 is the biggest). `best_similarity` is the score with the closest twin (1.00 = same text). An offer that is not in the file has no twin.
+
+| Result | |
+|---|---|
+| Offers that have a near-twin | 153 |
+| Groups of near-twins | 57 (largest: 20 offers) |
+| Distinct offers (1 per group) | 2249 |
+
+| Group example | Why it's a near-twin |
+|---|---|
+| TUNTEX: `Vendeur/Caissier Zara Mall of Sfax`, `… LCW Soukra`, `… Bershka Mall of Sfax` (20 offers) | same text, another shop |
+| Advans Tunisie: `Commercial(e) terrain en microfinance` in Nabeul, Ben Arous, Tunis… (13 offers) | same text, another city |
+| Tuilabs: `Chargé(e) de Marketing Digital Junior` on Keejob **and** Tanitjobs | same offer, title written differently |
+
+These are often **different real jobs**, so the website keeps them all. But for the model, a twin in train and another in test inflates the score (**data leakage**), so B splits train/test **by `dup_group`**.
+
+How B uses it (an offer not in the file is its own group):
+
+```python
+dup = pd.read_csv("data/processed/dup_groups.csv")[["id", "dup_group"]]
+df = df.merge(dup, on="id", how="left")
+groups = df["dup_group"].fillna(df["id"]).astype(str)
+train_idx, test_idx = next(GroupShuffleSplit(test_size=0.2, random_state=42).split(X, y, groups))
+```
+
+Tested: train 1884 / test 461 offers, 0 groups on both sides.
+
 ## Next: member B
 
 Label the offers with one of the categories from `partition.md` and save them to `data/labeled/jobs_labeled.csv`.

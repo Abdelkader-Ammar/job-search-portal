@@ -117,6 +117,8 @@ The data goes through 3 stages, and each folder has a README with the details:
   - `contract_type` is empty in 22%.
   - `location` is a governorate (Tunis, Sousse…), `Toute la Tunisie` or `Étranger`, which makes it ready for C's filter.
   - Dates are the real publication dates (checked against the live pages). Keejob and Tanitjobs only keep offers for about 30 days; Farojob goes back to 2024.
+- **Real-time refresh (for C):** `refresh_data()` in `scraping/run_all.py` (or `python -m scraping.run_all --refresh`) fetches only new offers, then re-runs the cleaning and the merge.
+- **Near-duplicates (for B):** `python -m prep.near_duplicates` (run once) writes `data/processed/dup_groups.csv`: only the offers that have a near-twin (`id, dup_group, best_similarity, title, company`), `dup_group` = 1, 2, 3…; an offer not in the file has no twin. 153 offers have a near-twin (same text, often another city or shop, e.g. TUNTEX "Vendeur/Caissier Zara Sfax" and "… Zara Sousse"). They stay as separate offers on the website, but B must keep each group on one side of the train/test split (see Member B).
 - **Still to do (A):** exploration charts (`notebooks/eda.ipynb`) and the Data Understanding / Data Preparation slides.
 
 ### Member B: ML (labeling + model)
@@ -127,7 +129,14 @@ The data goes through 3 stages, and each folder has a README with the details:
   - Until A's data arrives, practice on the sample file, or scrape about 50 offers quickly yourself.
 - **Training:** `ml/train.py` uses input text `title + description (+ sector)`. Train a **TF-IDF + Logistic Regression baseline**, then **Random Forest** and **XGBoost**, and save the best model to `models/classifier.joblib`.
 - **Prediction:** `ml/predict.py` reads `data/processed/jobs.csv` and writes `data/processed/jobs_classified.csv`. It also exposes `predict(df) -> list[str]`.
-- **Evaluation:** train/test split, a comparison table (accuracy, macro-F1) and a confusion matrix saved to `reports/figures/`.
+- **Evaluation:** train/test split **by group**, so near-twin offers never end up in both train and test (that would inflate the score: data leakage):
+  ```python
+  dup = pd.read_csv("data/processed/dup_groups.csv")[["id", "dup_group"]]
+  df = df.merge(dup, on="id", how="left")
+  groups = df["dup_group"].fillna(df["id"]).astype(str)   # not in the file = no twin = its own group
+  train_idx, test_idx = next(GroupShuffleSplit(test_size=0.2, random_state=42).split(X, y, groups))
+  ```
+  Then a comparison table (accuracy, macro-F1) and a confusion matrix saved to `reports/figures/`.
   - Evaluate on **hand-checked** labels only. Keyword-generated labels would inflate the scores.
 - **Optional:** CamemBERT, only after everything above works.
 - **Done when:** `python ml/predict.py` works on any contract-format CSV, and the results table and figures are ready.
