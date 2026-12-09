@@ -443,10 +443,11 @@ async function desk(j) {
   $("gT").textContent = j.t; $("gSrc").textContent = `${SRC[j.s] || j.s}, ${j.l || "Tunisia"}`;
   const words = (j.desc || j.t).split(/(\s+)/).slice(0, 60), txt = $("gX"); txt.replaceChildren();
   const target = probsOf(j), score = NAMES.map(() => 1 / NAMES.length), n = words.filter(w => w.trim()).length || 1;
-  const show = () => { const tot = score.reduce((a, b) => a + b, 0) || 1; [...$("meter").children].forEach((m, i) => m.style.flexGrow = score[i] / tot);
+  const show = (label = true) => { const tot = score.reduce((a, b) => a + b, 0) || 1; [...$("meter").children].forEach((m, i) => m.style.flexGrow = score[i] / tot);
+    if (!label) { $("mWin").textContent = "The model reads the offer"; $("mPct").textContent = ""; return }   // nothing read yet: no winner to name
     const top = score.indexOf(Math.max(...score)); $("mWin").textContent = dn(NAMES[top]); $("mPct").textContent = Math.round(score[top] * 100) + " %" };
   const ease = t => NAMES.forEach((_, i) => score[i] = (1 - t) / NAMES.length + t * target[i]);   // uniform at 0, the model's answer at 1
-  show(); await sleep(300);
+  show(false); await sleep(300);
   for (let i = 0, k = 0; i < words.length; i++) {
     const s = document.createElement("span"); s.textContent = words[i]; txt.appendChild(s); while (txt.scrollWidth > txt.clientWidth && txt.childNodes.length > 1) txt.firstChild.remove();   // a ticker: the oldest words leave on the left
     if (words[i].trim()) { k++; ease(1 - (1 - k / n) ** 2); show(); await sleep(55) }
@@ -457,7 +458,7 @@ async function desk(j) {
   let tx, ty;
   if (view === "list") { const L = $("list").getBoundingClientRect(); tx = L.left + 33; ty = L.top + 90 } else [tx, ty] = posOf(j, mode);
   flight(j, tx, ty, 0, 1400, .35); j.f.ease = "back"; setTimeout(() => j.fresh = false, reduce ? 0 : 650);
-  j.onland = () => { jobs.unshift(j); incoming.splice(incoming.indexOf(j), 1); filtersUpdate(); toast(`New offer: ${j.t}, ${j.l || "Tunisia"}`); idle();
+  j.onland = () => { jobs.unshift(j); const at = incoming.indexOf(j); if (at >= 0) incoming.splice(at, 1); filtersUpdate(); toast(`New offer: ${j.t}, ${j.l || "Tunisia"}`); idle();
     if (view === "list") { j.hide = true; renderList(); $("list").classList.add("settled"); j.row && j.row.classList.add("new") }
     else settle(j) };
   await sleep(1600); st.classList.add("waiting");
@@ -469,15 +470,26 @@ function settle(skip) {
   if (labelsOn) setLabels(true);
 }
 function toast(msg) { if (!PREF.notif) return; const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 3200) }
-let busy = false;
-async function deskNext() { const j = incoming.find(x => !x.live); if (!j || busy) return; busy = true; idle(); try { await desk(j) } finally { busy = false; idle() } }
+let busy = false, reading = null;   // reading: the offer at the desk right now (not counted as waiting)
+async function deskNext() {
+  const j = incoming.find(x => !x.live); if (!j || busy) return; busy = true; reading = j; idle();
+  try { await desk(j) }
+  catch (e) {   // one bad offer must not block the queue: drop it (it shows on the next reload if it is valid)
+    console.warn(`Khedma: offer ${j.i} could not go through the desk, skipped`, e);
+    const at = incoming.indexOf(j); if (at >= 0) incoming.splice(at, 1); j.live = false; j.onland = null; j.f = null; $("strip").classList.add("waiting");
+  }
+  finally { busy = false; reading = null; idle() }
+}
 // one offer at a time, only while the page is in view and no offer is open
 function deskLoop() { setInterval(() => { if (!document.hidden && !$("sheet").classList.contains("on")) deskNext() }, 1500) }
 
 /* ---------- live data: the server's status and the offers that arrived since this page loaded ---------- */
 let status = null, lastSeq = null, failing = false, polling = false;
 const ids = new Set();
-const getJSON = url => fetch(url, {cache: "no-store"}).then(r => { if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); return r.json() });
+class NetError extends Error {}   // the server could not be reached or answered badly; anything else is a bug in this page
+const getJSON = url => fetch(url, {cache: "no-store"}).catch(e => { throw new NetError(`${url}: ${e.message}`) })
+  .then(r => { if (!r.ok) throw new NetError(`${url}: HTTP ${r.status}`); return r.json().catch(e => { throw new NetError(`${url}: ${e.message}`) }) });
+function unreachable(e) { if (!(e instanceof NetError)) throw e; if (!failing) console.warn("Khedma: server unreachable", e.message); failing = true; idle() }
 function prep(j) {   // API record -> page object. "x" (excerpt) and "f" (confidence) would clash with the dot's position and flight
   j.desc = j.x; delete j.x; j.conf = +j.f || 0; j.f = null; if (!Object.hasOwn(CI, j.g)) j.g = "Autre";
   j.n = nrm(j.t + " " + j.c + " " + j.l + " " + (j.k || "")); j.a = 1; j.side = Math.random() < .5 ? 1 : -1; ids.add(j.i); return j;
@@ -494,20 +506,20 @@ async function poll() {
       lastSeq = a.seq;
     }
     status = s; failing = false;
-  } catch (e) { if (!failing) console.warn("Khedma: server unreachable", e); failing = true }
+  } catch (e) { try { unreachable(e) } catch (bug) { console.error("Khedma: poll failed", bug) } }
   polling = false; idle();
 }
 const hhmm = iso => new Date(iso).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
-function ago(iso) { const m = Math.floor((Date.now() - new Date(iso)) / 6e4); return m < 1 ? "just now" : m < 90 ? `${m} min ago` : `${Math.round(m / 60)} h ago` }
+function ago(iso) { const m = Math.floor((Date.now() - new Date(iso)) / 6e4); return !iso || isNaN(m) ? "" : m < 1 ? "just now" : m < 90 ? `${m} min ago` : `${Math.round(m / 60)} h ago` }
 function idle() {
-  const el = $("upd"), wait = incoming.filter(x => !x.live).length, s = status;
+  const el = $("upd"), wait = incoming.filter(x => !x.live && x !== reading).length, s = status;
   let t = "", full = "";
   if (failing) t = "Server unreachable";
   else if (!s) t = "";
   else if (s.running) t = "Checking the three sites…";
   else if (s.last && !s.last.ok) { const err = String(s.last.error || "unknown error"); full = err;
     t = `Last check failed: ${err.length > 40 ? err.slice(0, 39) + "…" : err}` + (s.next_at ? ` · retrying at ${hhmm(s.next_at)}` : "") }
-  else if (s.last) t = `Last check ${ago(s.last.finished_at)}` + (s.next_at ? ` · next at ${hhmm(s.next_at)}` : "");
+  else if (s.last) { const when = ago(s.last.finished_at); t = (when ? `Last check ${when}` : "Live updates on") + (s.next_at ? ` · next at ${hhmm(s.next_at)}` : "") }
   else if (!s.refresh) t = "Live updates off";
   else if (s.next_at) t = `First check at ${hhmm(s.next_at)}`;
   if (wait) t = `${wait} waiting` + (failing ? " · server unreachable" : s && s.running ? " · checking…" : "");   // keep it short while offers queue
@@ -532,8 +544,16 @@ applyPref(false);
 const saved = localStorage.getItem("khedma-theme"); if (saved) document.documentElement.dataset.theme = saved;
 press("#themes", "t", document.documentElement.dataset.theme || "encre");
 const API = { get jobs() { return jobs }, get W() { return W }, get H() { return H }, get cell() { return cell }, get ghosts() { return ghosts }, set ghosts(v) { ghosts = v }, posOf, flight, snapTo, COLS, CI, NAMES, set introActive(v) { introActive = v } };
-// the status is read before the offers, so an offer that arrives in between is fetched as an arrival (and skipped, being known)
-poll().then(() => getJSON("/api/jobs")).then(({jobs: d}) => {
+// the status is read before the offers, so an offer that arrives in between is fetched as an arrival (and skipped, being known).
+// If the server is not there yet, try again every 20 s; a real error in this page is reported, not retried.
+async function boot() {
+  let s, d;
+  try { s = await getJSON("/api/status"); d = (await getJSON("/api/jobs")).jobs }
+  catch (e) { unreachable(e); setTimeout(() => boot().catch(bug => console.error("Khedma: boot failed", bug)), 20000); return }
+  status = s; lastSeq = s.seq; failing = false;
+  init(d);
+}
+function init(d) {
   d.forEach(prep);
   d.sort((a, b) => b.d.localeCompare(a.d));
   const now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -542,11 +562,12 @@ poll().then(() => getJSON("/api/jobs")).then(({jobs: d}) => {
   resize(); filtersUpdate(); meterInit(); moveKnob(); $("strip").classList.add("waiting"); idle();
   requestAnimationFrame(loop);
   setInterval(poll, 20000); setInterval(idle, 30000);
-  const start = () => { introActive = false; setLabels(true); deskLoop() };
+  const go = () => { introActive = false; setLabels(true); deskLoop() };
   const intro = window.KHEDMA_INTROS && window.KHEDMA_INTROS.mot;
-  if (intro && !reduce && !new URLSearchParams(location.search).has("nointro")) { introActive = true; setLabels(false); intro(API).then(start) }
-  else { $("intro").remove(); document.body.classList.remove("intro"); snapTo("map"); start() }
+  if (intro && !reduce && !new URLSearchParams(location.search).has("nointro")) { introActive = true; setLabels(false); intro(API).then(go) }
+  else { $("intro").remove(); document.body.classList.remove("intro"); snapTo("map"); go() }
   $("replay").onclick = () => location.reload();
-}).catch(e => { console.warn("Khedma: could not load the offers", e); $("upd").textContent = "Server unreachable" });
+}
+boot().catch(e => console.error("Khedma: boot failed", e));
 addEventListener("resize", () => { clearTimeout(resize.t); resize.t = setTimeout(() => { resize(); moveKnob(); if (view === "list") { renderList(); $("list").classList.add("settled") } }, 150) });
 })();
