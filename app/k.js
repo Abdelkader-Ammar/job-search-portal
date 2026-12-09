@@ -8,14 +8,6 @@ const CI = Object.fromEntries(NAMES.map((n, i) => [n, i]));
 // B's model outputs these French labels; they stay the keys, and only their display is in English
 const EN = {"Développement & IT": "Software & IT", "Data & IA": "Data & AI", "Finance & Comptabilité": "Finance & Accounting", "Commercial & Marketing": "Sales & Marketing", "Service Client": "Customer Service", "Ingénierie & Industrie": "Engineering & Industry", "RH & Administration": "HR & Admin", "Santé": "Healthcare", "Autre": "Other"};
 const dn = g => EN[g] || g;
-const KW = [/d[ée]velopp|informati|r[ée]seau|syst[èe]me|web|logiciel|devops|java|python|php|stack|front|odoo|sap|cyber/i,
-  /\bdata\b|donn[ée]es|machine|\bia\b|intelligence|power ?bi|analy/i,
-  /compta|financ|audit|fiscal|tr[ée]sor|recouvr|banque|assuranc|cr[ée]dit|caiss/i,
-  /commerc|vente|vendeu|marketing|digital|client[eè]le|business|d[ée]l[ée]gu|prospect/i,
-  /t[ée]l[ée]|appel|call|relation client|service client|hotline|conseill/i,
-  /ing[ée]nieur|technicien|maintenance|production|qualit|m[ée]cani|[ée]lectri|chantier|btp|op[ée]rat|usine|industri|logisti/i,
-  /\brh\b|ressources humaines|recrut|assistant|administr|secr[ée]tai|juridique|paie/i,
-  /infirmi|m[ée]dec|pharma|sant[ée]|kin[ée]|dentaire|param[ée]d|patient|clinique|soin/i, null];
 const GOV = {"Tunis":[36.80,10.18],"Ariana":[36.86,10.19],"Ben Arous":[36.75,10.23],"Manouba":[36.81,10.10],"Nabeul":[36.45,10.73],"Zaghouan":[36.40,10.14],"Bizerte":[37.27,9.87],"Béja":[36.73,9.18],"Jendouba":[36.50,8.78],"Le Kef":[36.17,8.71],"Kef":[36.17,8.71],"Siliana":[36.08,9.37],"Sousse":[35.83,10.64],"Monastir":[35.77,10.81],"Mahdia":[35.50,11.06],"Kairouan":[35.68,10.10],"Kasserine":[35.17,8.83],"Sidi Bouzid":[35.04,9.48],"Sfax":[34.74,10.76],"Gafsa":[34.43,8.78],"Tozeur":[33.92,8.13],"Kébili":[33.70,8.97],"Gabès":[33.88,10.10],"Médenine":[33.35,10.50],"Tataouine":[32.93,10.45]};
 const GRAND_TUNIS = ["Tunis","Ariana","Ben Arous","Manouba"];
 const COAST = [[8.62,36.94],[8.95,37.0],[9.2,37.18],[9.55,37.33],[9.75,37.34],[9.87,37.33],[10.05,37.26],[10.2,37.18],[10.24,37.0],[10.33,36.88],[10.45,36.82],[10.55,36.86],[10.72,36.96],[10.86,37.06],[11.05,37.08],[11.12,36.92],[11.0,36.75],[10.85,36.6],[10.68,36.46],[10.55,36.37],[10.48,36.2],[10.52,36.02],[10.62,35.88],[10.78,35.8],[10.86,35.72],[11.03,35.62],[11.08,35.45],[11.04,35.25],[10.92,35.05],[10.8,34.86],[10.72,34.7],[10.55,34.56],[10.35,34.4],[10.12,34.25],[10.02,34.1],[10.08,33.9],[10.25,33.72],[10.5,33.62],[10.72,33.55],[10.92,33.5],[11.12,33.38],[11.22,33.22],[11.52,33.16],[11.5,32.9],[11.45,32.6],[11.25,32.42],[10.95,32.25],[10.6,31.95],[10.3,31.7],[10.22,31.4],[10.12,31.05],[9.85,30.6],[9.55,30.24],[9.38,30.6],[9.15,31.05],[9.02,31.5],[8.85,31.95],[8.55,32.3],[8.3,32.55],[7.95,32.95],[7.62,33.25],[7.55,33.55],[7.6,33.85],[7.9,34.0],[8.25,34.15],[8.3,34.45],[8.28,34.75],[8.25,35.05],[8.32,35.35],[8.42,35.65],[8.37,35.95],[8.33,36.25],[8.4,36.48],[8.48,36.7]];
@@ -419,6 +411,7 @@ $("sMore").onclick = () => {
 };
 function openSheet(j) {
   $("sCat").replaceChildren(Object.assign(document.createElement("i"), {style: `background:${COLS[CI[j.g]]}`}), document.createTextNode(dn(j.g)));
+  const sure = Math.round((j.conf || 0) * 100), sc = $("sConf"); sc.hidden = !sure; sc.textContent = sure ? `Model: ${sure}% sure` : "";
   $("sT").textContent = j.t; $("sC").textContent = j.c; $("sL").textContent = j.l || "City not given";
   const pay = payText(j); $("sK").textContent = j.k || "Not specified"; $("sP").textContent = pay || "Not disclosed";
   $("sK").classList.toggle("none", !j.k); $("sP").classList.toggle("none", !pay);
@@ -439,34 +432,87 @@ addEventListener("keydown", e => { if (e.key === "Escape") $("sheet").classList.
 /* ---------- the desk ---------- */
 const sleep = ms => new Promise(r => setTimeout(r, reduce ? 0 : ms));
 function meterInit() { $("meter").replaceChildren(...NAMES.map((n, i) => Object.assign(document.createElement("i"), {style: `background:${COLS[i]}`, title: n}))) }
+// the model's real answer for this offer, in NAMES order (one-hot on its field if the arrival carries no probabilities)
+function probsOf(j) {
+  if (j.probs && typeof j.probs === "object") { const p = NAMES.map(n => +j.probs[n] || 0); if (p.some(v => v > 0)) return p }
+  const p = NAMES.map(() => 0); p[CI[j.g]] = j.conf || 1; return p;
+}
 async function desk(j) {
+  layoutAll();   // give the newcomer its place in every grouping
   const st = $("strip"); st.classList.remove("waiting"); $("stamp").className = "stamp"; $("stamp").textContent = "";
-  $("gT").textContent = j.t; $("gSrc").textContent = `${j.s[0].toUpperCase() + j.s.slice(1)}, ${j.l || "Tunisia"}`;
-  const words = (j.desc).split(/(\s+)/).slice(0, 60), txt = $("gX"); txt.replaceChildren();
-  const score = NAMES.map(() => .5); score[8] = 1;
-  const show = () => { const tot = score.reduce((a, b) => a + b, 0); [...$("meter").children].forEach((m, i) => m.style.flexGrow = score[i] / tot);
-    const top = score.indexOf(Math.max(...score)); $("mWin").textContent = dn(NAMES[top]); $("mPct").textContent = Math.round(score[top] / tot * 100) + " %" };
+  $("gT").textContent = j.t; $("gSrc").textContent = `${SRC[j.s] || j.s}, ${j.l || "Tunisia"}`;
+  const words = (j.desc || j.t).split(/(\s+)/).slice(0, 60), txt = $("gX"); txt.replaceChildren();
+  const target = probsOf(j), score = NAMES.map(() => 1 / NAMES.length), n = words.filter(w => w.trim()).length || 1;
+  const show = () => { const tot = score.reduce((a, b) => a + b, 0) || 1; [...$("meter").children].forEach((m, i) => m.style.flexGrow = score[i] / tot);
+    const top = score.indexOf(Math.max(...score)); $("mWin").textContent = dn(NAMES[top]); $("mPct").textContent = Math.round(score[top] * 100) + " %" };
+  const ease = t => NAMES.forEach((_, i) => score[i] = (1 - t) / NAMES.length + t * target[i]);   // uniform at 0, the model's answer at 1
   show(); await sleep(300);
-  for (let i = 0; i < words.length; i++) {
+  for (let i = 0, k = 0; i < words.length; i++) {
     const s = document.createElement("span"); s.textContent = words[i]; txt.appendChild(s); while (txt.scrollWidth > txt.clientWidth && txt.childNodes.length > 1) txt.firstChild.remove();   // a ticker: the oldest words leave on the left
-    const k = KW.findIndex(re => re && re.test(words[i]));
-    if (k >= 0) { s.className = "hit"; s.style.setProperty("--hc", COLS[k]); score[k] += i < 10 ? 3 : 1.2; show(); await sleep(130) } else if (words[i].trim()) await sleep(26);
+    if (words[i].trim()) { k++; ease(1 - (1 - k / n) ** 2); show(); await sleep(55) }
   }
-  score[CI[j.g]] += 6; show();
+  ease(1); show();
   $("stamp").textContent = dn(j.g); void $("stamp").offsetWidth; $("stamp").className = "stamp down"; await sleep(750);
   const r = $("stamp").getBoundingClientRect(); j.x = r.left + r.width / 2; j.y = r.top + r.height / 2; j.a = 1; j.live = true; j.fresh = true; j.side = -1; j.hide = false;
   let tx, ty;
   if (view === "list") { const L = $("list").getBoundingClientRect(); tx = L.left + 33; ty = L.top + 90 } else [tx, ty] = posOf(j, mode);
   flight(j, tx, ty, 0, 1400, .35); j.f.ease = "back"; setTimeout(() => j.fresh = false, reduce ? 0 : 650);
-  j.onland = () => { jobs.unshift(j); incoming.splice(incoming.indexOf(j), 1); filtersUpdate(); toast(`New offer: ${j.t}, ${j.l || "Tunisia"}`);
-    if (view === "list") { j.hide = true; renderList(); $("list").classList.add("settled"); j.row && j.row.classList.add("new") } };
+  j.onland = () => { jobs.unshift(j); incoming.splice(incoming.indexOf(j), 1); filtersUpdate(); toast(`New offer: ${j.t}, ${j.l || "Tunisia"}`); idle();
+    if (view === "list") { j.hide = true; renderList(); $("list").classList.add("settled"); j.row && j.row.classList.add("new") }
+    else settle(j) };
   await sleep(1600); st.classList.add("waiting");
+}
+// after a newcomer lands, the few dots whose place moved (its group grew by one) slide over, and the counts are redrawn
+function settle(skip) {
+  for (const o of live()) { if (o === skip || o.f || o.hide) continue; const [x, y] = posOf(o, mode);
+    if (Math.abs(o.x - x) + Math.abs(o.y - y) > .5) { if (reduce) { o.x = x; o.y = y } else flight(o, x, y, Math.random() * 200, 700, .15) } }
+  if (labelsOn) setLabels(true);
 }
 function toast(msg) { if (!PREF.notif) return; const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 3200) }
 let busy = false;
-async function deskNext() { const j = incoming.find(x => !x.live); if (!j || busy) return; busy = true; await desk(j); busy = false;
-  $("upd").textContent = `${incoming.filter(x => !x.live).length} waiting`; }
-async function liveLoop() { while (true) { await sleep(6000); if (!document.hidden && !$("sheet").classList.contains("on")) await deskNext() } }
+async function deskNext() { const j = incoming.find(x => !x.live); if (!j || busy) return; busy = true; idle(); try { await desk(j) } finally { busy = false; idle() } }
+// one offer at a time, only while the page is in view and no offer is open
+function deskLoop() { setInterval(() => { if (!document.hidden && !$("sheet").classList.contains("on")) deskNext() }, 1500) }
+
+/* ---------- live data: the server's status and the offers that arrived since this page loaded ---------- */
+let status = null, lastSeq = null, failing = false, polling = false;
+const ids = new Set();
+const getJSON = url => fetch(url, {cache: "no-store"}).then(r => { if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); return r.json() });
+function prep(j) {   // API record -> page object. "x" (excerpt) and "f" (confidence) would clash with the dot's position and flight
+  j.desc = j.x; delete j.x; j.conf = +j.f || 0; j.f = null; if (!Object.hasOwn(CI, j.g)) j.g = "Autre";
+  j.n = nrm(j.t + " " + j.c + " " + j.l + " " + (j.k || "")); j.a = 1; j.side = Math.random() < .5 ? 1 : -1; ids.add(j.i); return j;
+}
+async function poll() {
+  if (polling) return; polling = true;
+  try {
+    const s = await getJSON("/api/status");
+    if (lastSeq === null) lastSeq = s.seq;            // arrivals logged before this page loaded are already in /api/jobs
+    else if (s.seq < lastSeq) lastSeq = 0;            // the log was restarted: take everything it holds now
+    if (s.seq > lastSeq) {
+      const a = await getJSON(`/api/arrivals?after=${lastSeq}`);
+      for (const it of a.items) if (!ids.has(it.i)) incoming.push(prep(it));
+      lastSeq = a.seq;
+    }
+    status = s; failing = false;
+  } catch (e) { if (!failing) console.warn("Khedma: server unreachable", e); failing = true }
+  polling = false; idle();
+}
+const hhmm = iso => new Date(iso).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
+function ago(iso) { const m = Math.floor((Date.now() - new Date(iso)) / 6e4); return m < 1 ? "just now" : m < 90 ? `${m} min ago` : `${Math.round(m / 60)} h ago` }
+function idle() {
+  const el = $("upd"), wait = incoming.filter(x => !x.live).length, s = status;
+  let t = "", full = "";
+  if (failing) t = "Server unreachable";
+  else if (!s) t = "";
+  else if (s.running) t = "Checking the three sites…";
+  else if (s.last && !s.last.ok) { const err = String(s.last.error || "unknown error"); full = err;
+    t = `Last check failed: ${err.length > 40 ? err.slice(0, 39) + "…" : err}` + (s.next_at ? ` · retrying at ${hhmm(s.next_at)}` : "") }
+  else if (s.last) t = `Last check ${ago(s.last.finished_at)}` + (s.next_at ? ` · next at ${hhmm(s.next_at)}` : "");
+  else if (!s.refresh) t = "Live updates off";
+  else if (s.next_at) t = `First check at ${hhmm(s.next_at)}`;
+  if (wait) t = `${wait} waiting` + (failing ? " · server unreachable" : s && s.running ? " · checking…" : "");   // keep it short while offers queue
+  el.textContent = t; el.title = full;
+}
 /* preferences: new-offer notices on/off, desk band shown/hidden (remembered) */
 const PREF = Object.assign({notif: true, desk: true}, JSON.parse(localStorage.getItem("khedma-pref") || "{}"));
 function applyPref(animate) {
@@ -486,18 +532,21 @@ applyPref(false);
 const saved = localStorage.getItem("khedma-theme"); if (saved) document.documentElement.dataset.theme = saved;
 press("#themes", "t", document.documentElement.dataset.theme || "encre");
 const API = { get jobs() { return jobs }, get W() { return W }, get H() { return H }, get cell() { return cell }, get ghosts() { return ghosts }, set ghosts(v) { ghosts = v }, posOf, flight, snapTo, COLS, CI, NAMES, set introActive(v) { introActive = v } };
-fetch("/files/jobs.json").then(r => r.ok ? r : fetch("jobs.json")).then(r => r.json()).then(d => {
-  d.forEach(j => { j.desc = j.x; delete j.x; j.n = nrm(j.t + " " + j.c + " " + j.l + " " + (j.k || "")); j.a = 1; j.side = Math.random() < .5 ? 1 : -1 });
-  const only = +new URLSearchParams(location.search).get("only"); if (only) d.splice(only + 24);   // ?only=300: test with fewer offers
-  d.sort((a, b) => b.d.localeCompare(a.d)); latest = d[0].d;
-  incoming = d.splice(0, 24).reverse(); jobs = d;
-  resize(); filtersUpdate(); meterInit(); moveKnob(); $("strip").classList.add("waiting"); $("upd").textContent = `${incoming.length} waiting`;
+// the status is read before the offers, so an offer that arrives in between is fetched as an arrival (and skipped, being known)
+poll().then(() => getJSON("/api/jobs")).then(({jobs: d}) => {
+  d.forEach(prep);
+  d.sort((a, b) => b.d.localeCompare(a.d));
+  const now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  latest = d.length && d[0].d > today ? d[0].d : today;   // "today" is the reference for ages and the When view
+  jobs = d;
+  resize(); filtersUpdate(); meterInit(); moveKnob(); $("strip").classList.add("waiting"); idle();
   requestAnimationFrame(loop);
-  const start = () => { introActive = false; setLabels(true); liveLoop() };
+  setInterval(poll, 20000); setInterval(idle, 30000);
+  const start = () => { introActive = false; setLabels(true); deskLoop() };
   const intro = window.KHEDMA_INTROS && window.KHEDMA_INTROS.mot;
   if (intro && !reduce && !new URLSearchParams(location.search).has("nointro")) { introActive = true; setLabels(false); intro(API).then(start) }
   else { $("intro").remove(); document.body.classList.remove("intro"); snapTo("map"); start() }
   $("replay").onclick = () => location.reload();
-});
+}).catch(e => { console.warn("Khedma: could not load the offers", e); $("upd").textContent = "Server unreachable" });
 addEventListener("resize", () => { clearTimeout(resize.t); resize.t = setTimeout(() => { resize(); moveKnob(); if (view === "list") { renderList(); $("list").classList.add("settled") } }, 150) });
 })();
