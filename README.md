@@ -10,7 +10,6 @@
 
 Khedma collects job offers from the 3 main Tunisian job sites (**Keejob**, **Tanitjobs**, **Farojob**), sorts each one into a job domain with a machine learning model, and shows them on a live map of Tunisia. New offers appear on the page by themselves while it is open.
 
-University ML mini-project (RT44, Sujet 3: Job Search Portal), built by a team of 3 following the **CRISP-DM** method.
 
 ![Khedma portal](docs/khedma.png)
 
@@ -122,8 +121,3 @@ pipeline.py refresh → classify new offers → update the page
 | Evaluation | `reports/model_comparison.md`, blind holdout |
 | Deployment | `serve.py`, `pipeline.py`, `app/` |
 
-## Limits
-
-- LinkedIn and Facebook are not scraped: they need a login and block scrapers.
-- Farojob blocks clients that call it too often, so the refresh runs every 45 minutes.
-- Salary is missing in 71% of offers, because most companies don't publish it.
