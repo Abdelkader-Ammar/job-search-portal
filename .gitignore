@@ -1,0 +1,5 @@
+.venv/
+.superpowers/
+data/live/
+__pycache__/
+.pytest_cache/

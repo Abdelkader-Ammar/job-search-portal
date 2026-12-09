@@ -1,0 +1,13 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+sentence-transformers
+scikit-learn
+pandas
+numpy
+scipy
+joblib
+nltk
+requests
+beautifulsoup4
+langdetect
+pytest

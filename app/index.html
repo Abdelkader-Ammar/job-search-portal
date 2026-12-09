@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="encre"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khedma, job offers in Tunisia</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Geist:wght@400..700&family=Permanent+Marker&family=Noto+Kufi+Arabic:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="k.css">
+</head>
+<body class="intro">
+<canvas id="cv" aria-label="Map of job offers, one dot per offer"></canvas>
+<div class="grain"></div>
+<div id="labels"></div>
+<header class="bar">
+  <div class="brand">Khedma <span lang="ar">خدمة</span></div>
+  <nav class="seg modes" id="modes" aria-label="Show offers">
+    <span class="knob"></span>
+    <button data-m="map" aria-pressed="true">Where</button><button data-m="cat" aria-pressed="false">What</button><button data-m="time" aria-pressed="false">When</button>
+    <button data-m="all" aria-pressed="false" class="tout"><svg viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 4h12M2 8h12M2 12h8"/></g></svg>All</button>
+  </nav>
+  <div class="themes" id="themes" role="group" aria-label="Theme">
+    <button data-t="encre" aria-pressed="true" aria-label="Ink theme" title="Ink"><i style="--a:#ece6da;--b:#e3173e"></i></button>
+    <button data-t="sidibou" aria-pressed="false" aria-label="Sidi Bou theme" title="Sidi Bou"><i style="--a:#ffffff;--b:#1e5bc6"></i></button>
+  </div>
+  <div class="toggles" role="group" aria-label="Preferences">
+    <button id="tNotif" aria-pressed="true" aria-label="New offer notifications"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 14V9a5 5 0 0 1 10 0v5l1.5 2h-13z"/><path d="M8.3 17.5a1.9 1.9 0 0 0 3.4 0"/><path class="slash" d="M3 3l14 14"/></svg></button>
+    <button id="tDesk" aria-pressed="true" aria-label="Desk at the bottom of the screen"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path class="band" d="M2.5 12.5h15"/><path class="slash" d="M3 3l14 14"/></svg></button>
+  </div>
+</header>
+
+<section class="card panel" aria-label="Search and filters">
+  <div class="phead">
+    <h1 id="n">0</h1>
+    <span class="marker">job offers, one dot each</span>
+    <input id="q" placeholder="A job, a city, a company" aria-label="Search" autocomplete="off">
+    <div class="factions"><div class="active" id="active" aria-label="Active filters"></div><button class="reset" id="reset" disabled>Reset all filters</button></div>
+  </div>
+  <div class="pbody" id="filters"></div>
+  <p class="foot">Collected from Keejob, Tanitjobs and Farojob. Mockup: fields are provisional until the model is plugged in.</p>
+</section>
+
+<div class="list" id="list" aria-label="List of offers"></div>
+
+<section class="strip" id="strip" aria-live="polite" aria-label="At the desk">
+  <div class="who"><span class="marker">At the desk</span><small id="upd"></small></div>
+  <div class="read"><b id="gT">Waiting for a new offer</b><div class="txt" id="gX"></div><small id="gSrc" style="font-size:12px;opacity:.6"></small></div>
+  <div><div class="meter" id="meter" aria-hidden="true"></div><div class="meter-l"><span id="mWin">The model reads the offer</span><b id="mPct"></b></div></div>
+  <div class="slot"><div class="stamp" id="stamp"></div></div>
+</section>
+
+<div class="tip" id="tip"></div>
+<div class="toast" id="toast" role="status"></div>
+<aside class="sheet" id="sheet" aria-label="Offer details">
+  <div class="fiche">
+    <div class="shead">
+      <span class="chip" id="sCat"></span>
+      <button class="x" id="sx" aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+    </div>
+    <h2 id="sT"></h2>
+    <div class="co"><b id="sC"></b><span id="sL"></span></div>
+    <div class="facts">
+      <div><small>Contract</small><b id="sK"></b></div>
+      <div><small>Salary</small><b id="sP"></b></div>
+      <div><small>Posted</small><b id="sD"></b></div>
+      <div><small>Source</small><b id="sS"></b></div>
+    </div>
+  </div>
+  <h3 class="slabel">The ad</h3>
+  <article class="clip" id="clip">
+    <div class="clip-body" id="sX"></div>
+    <button class="unfold" id="sMore" aria-expanded="false"></button>
+  </article>
+  <section class="same" id="sSame"><h3 class="slabel">In the same field</h3><div class="cards" id="sSameL"></div></section>
+  <div class="sfoot"><a class="sticker" id="sU" target="_blank" rel="noopener">See the offer on the site</a></div>
+</aside>
+<button class="replay" id="replay">Replay the intro</button>
+<div id="intro"></div>
+<script src="intros.js"></script>
+<script src="k.js"></script>
+</body></html>
