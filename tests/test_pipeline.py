@@ -98,8 +98,9 @@ def test_sync_without_classified_file(paths):
 
     out = _read(paths.classified_csv)
     assert len(out) == 2
-    assert "category" in out.columns
+    assert out["category"].tolist() == ["Autre", "Autre"]
     arrivals = json.loads(paths.arrivals_json.read_text(encoding="utf-8"))
+    assert arrivals["seq"] == 0
     assert arrivals["items"] == []
 
 
@@ -150,3 +151,60 @@ def test_run_once_no_refresh_syncs(paths):
     assert res["ok"] is True and res["error"] is None
     assert res["new_by_site"] == {}
     assert (res["added"], res["removed"], res["total"]) == (1, 0, 3)
+
+
+def test_sync_arrivals_cap_and_seq(paths):
+    _write_classified(paths.classified_csv, ["a", "b"])
+    _write_jobs(paths.jobs_csv, ["a", "b", "c"])
+    pipeline.sync(paths.jobs_csv, paths.classified_csv, paths.arrivals_json,
+                  classify_fn=fake_classify)
+
+    new_ids = [f"n{i:03d}" for i in range(250)]
+    _write_jobs(paths.jobs_csv, ["a", "b", "c"] + new_ids)
+    res = pipeline.sync(paths.jobs_csv, paths.classified_csv, paths.arrivals_json,
+                        classify_fn=fake_classify)
+
+    assert res == {"added": 250, "removed": 0, "total": 253}
+    arrivals = json.loads(paths.arrivals_json.read_text(encoding="utf-8"))
+    assert arrivals["seq"] == 251
+    items = arrivals["items"]
+    assert len(items) == pipeline.MAX_ARRIVALS == 200
+    assert [it["id"] for it in items] == new_ids[-200:]
+    assert [it["seq"] for it in items] == list(range(52, 252))
+
+
+def test_sync_corrupt_arrivals_restarts_log(paths):
+    _write_classified(paths.classified_csv, ["a", "b"])
+    _write_jobs(paths.jobs_csv, ["a", "b", "c"])
+    paths.arrivals_json.parent.mkdir(parents=True)
+    paths.arrivals_json.write_text("{not json", encoding="utf-8")
+
+    res = pipeline.sync(paths.jobs_csv, paths.classified_csv, paths.arrivals_json,
+                        classify_fn=fake_classify)
+
+    assert res["added"] == 1
+    arrivals = json.loads(paths.arrivals_json.read_text(encoding="utf-8"))
+    assert arrivals["seq"] == 1
+    assert [it["id"] for it in arrivals["items"]] == ["c"]
+
+
+@pytest.mark.parametrize("exc, message", [
+    (SystemExit("merge failed"), "merge failed"),
+    (SystemExit(), "SystemExit"),
+    (RuntimeError(), "RuntimeError"),
+])
+def test_run_once_refresh_systemexit_and_empty_errors(paths, exc, message):
+    _write_jobs(paths.jobs_csv, ["a", "b", "c"])
+    _write_classified(paths.classified_csv, ["a", "b"])
+    before = paths.classified_csv.read_bytes()
+
+    def broken():
+        raise exc
+
+    res = pipeline.run_once(refresh=True, paths=paths, refresh_fn=broken,
+                            classify_fn=fake_classify)
+
+    assert res["ok"] is False
+    assert res["error"] == message
+    assert res["total"] == 2  # last known classified row count
+    assert paths.classified_csv.read_bytes() == before

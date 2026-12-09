@@ -10,6 +10,7 @@ Outputs:
 """
 import argparse
 import json
+import os
 import time
 import warnings
 from dataclasses import dataclass
@@ -36,6 +37,7 @@ CATEGORIES = [
 ]
 LABEL_COLUMNS = ["category", "confidence", "low_confidence"]
 MAX_ARRIVALS = 200
+E5_MODEL = "intfloat/multilingual-e5-small"  # B's bundle["e5_model"]
 
 
 @dataclass(frozen=True)
@@ -67,11 +69,34 @@ def _empty_result(index) -> pd.DataFrame:
                          "probs": pd.Series(dtype=object, index=index)})
 
 
+def _hf_hub_cache() -> Path:
+    """Same resolution order as huggingface_hub.constants.HF_HUB_CACHE (without importing it)."""
+    for var in ("HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE"):
+        if os.environ.get(var):
+            return Path(os.path.expandvars(os.environ[var])).expanduser()
+    if os.environ.get("HF_HOME"):
+        home = Path(os.path.expandvars(os.environ["HF_HOME"])).expanduser()
+    else:
+        home = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")).expanduser() / "huggingface"
+    return home / "hub"
+
+
+def _model_is_cached(model_name: str) -> bool:
+    snapshots = _hf_hub_cache() / f"models--{model_name.replace('/', '--')}" / "snapshots"
+    return any(snapshots.glob("*/config.json"))
+
+
 def classify(df: pd.DataFrame) -> pd.DataFrame:
     """Classify offers with B's model; returns category, confidence, low_confidence, probs."""
     global CATEGORIES
     if df.empty:
         return _empty_result(df.index)
+
+    # huggingface_hub reads HF_HUB_OFFLINE when it is first imported (by sentence-transformers,
+    # inside ml.predict._load_e5), so it must be set before that. Only go offline when the
+    # model is already cached, so that a fresh clone can still download it once.
+    if _model_is_cached(E5_MODEL):
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
     with warnings.catch_warnings():
         try:  # B pickled with an older scikit-learn; the model still loads fine.
@@ -130,11 +155,16 @@ def classify(df: pd.DataFrame) -> pd.DataFrame:
     }, index=df.index)
 
 
-def _load_arrivals(path: Path) -> dict:
-    if path.exists():
+def _load_arrivals(path: Path) -> dict | None:
+    """Return the arrivals log, or None when it is missing or unreadable / corrupt."""
+    try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return {"seq": int(data.get("seq", 0)), "items": list(data.get("items", []))}
-    return {"seq": 0, "items": []}
+        items = data["items"]
+        if not isinstance(items, list):
+            return None
+        return {"seq": int(data["seq"]), "items": items}
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
@@ -180,9 +210,14 @@ def sync(jobs_csv: Path, classified_csv: Path, arrivals_json: Path, classify_fn=
     for col in LABEL_COLUMNS:
         out.loc[is_new, col] = result[col].astype(object)
 
+    # Read the log before touching the CSV; a missing or corrupt log restarts at seq 0.
+    arrivals = _load_arrivals(arrivals_json)
+    log_ok = arrivals is not None
+    if not log_ok:
+        arrivals = {"seq": 0, "items": []}
+
     _atomic_to_csv(out, classified_csv)
 
-    arrivals = _load_arrivals(arrivals_json)
     if len(new_rows) and not bootstrap:
         now = _now()
         for job_id, probs in zip(new_rows["id"], result["probs"]):
@@ -191,10 +226,18 @@ def sync(jobs_csv: Path, classified_csv: Path, arrivals_json: Path, classify_fn=
                                       "arrived_at": now, "probs": probs})
         arrivals["items"] = arrivals["items"][-MAX_ARRIVALS:]
         _atomic_write_text(arrivals_json, json.dumps(arrivals, ensure_ascii=False))
-    elif not arrivals_json.exists():
+    elif not log_ok:
         _atomic_write_text(arrivals_json, json.dumps(arrivals, ensure_ascii=False))
 
     return {"added": int(len(new_rows)), "removed": removed, "total": int(len(out))}
+
+
+def _row_count(path: Path) -> int:
+    """Rows in the last good classified CSV (0 if it is missing or unreadable)."""
+    try:
+        return int(len(_read_csv(path)))
+    except (OSError, ValueError, pd.errors.ParserError):
+        return 0
 
 
 def run_once(refresh: bool = True, paths: Paths = DEFAULT_PATHS, refresh_fn=None,
@@ -210,8 +253,9 @@ def run_once(refresh: bool = True, paths: Paths = DEFAULT_PATHS, refresh_fn=None
         status.update(sync(paths.jobs_csv, paths.classified_csv, paths.arrivals_json,
                            classify_fn=classify_fn))
         status["ok"] = True
-    except Exception as e:  # keep the last good data on disk
-        status["error"] = str(e)
+    except (Exception, SystemExit) as e:  # A's prep code may sys.exit(); keep last good data
+        status["error"] = str(e) or type(e).__name__
+        status["total"] = _row_count(paths.classified_csv)
     status["finished_at"] = _now()
     return status
 
