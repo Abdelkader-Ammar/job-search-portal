@@ -60,13 +60,13 @@ function layoutMap() {
     const free = cells.filter(c => !c.used).map(c => (c.d = (c.x - cx) ** 2 + (c.y - cy) ** 2 * 1.15, c)).sort((a, b) => a.d - b.d);
     const mine = groups[g].sort((a, b) => CI[a.g] - CI[b.g]);      // domains grow as rings around each city
     mine.forEach((j, i) => { const c = free[i]; if (!c) { j.mx = cx; j.my = cy; return } c.used = true; j.mx = c.x; j.my = c.y });
-    if (mine.length >= 30) labels.map.push({ax: cx, ay: cy, n: g === "Tunis" ? "Greater Tunis" : g, c: mine.length, side: true});
+    if (mine.length >= 30) labels.map.push({ax: cx, ay: cy, n: g === "Tunis" ? "Greater Tunis" : g, of: mine, side: true});
   }
   const sea = Math.max(...xs) + 34; let yy = -1e9;
   labels.map.sort((a, b) => a.ay - b.ay).forEach(l => { l.x = sea; l.y = Math.max(l.ay, yy + 36); yy = l.y });
   const lostR = cell * Math.sqrt(lost.length), bx = sea + 60 + lostR, by = Math.min(H - BOTTOM() - lostR - 44, yy + 50 + lostR);
   lost.sort((a, b) => CI[a.g] - CI[b.g]).forEach((j, i) => { const k = i + 1, a = k * 2.39996, r = cell * .95 * Math.sqrt(k); j.mx = bx + r * Math.cos(a); j.my = by + r * Math.sin(a) });
-  labels.map.push({x: bx, y: by + lostR + 18, n: "No city given", c: lost.length});
+  labels.map.push({x: bx, y: by + lostR + 18, n: "No city given", of: lost});
 }
 function layoutCat() {
   const narrow = W < 900, left = narrow ? 14 : 390, top = narrow ? 150 : 96, cols = narrow ? 3 : (W - left > 760 ? 5 : 3), rows = Math.ceil(9 / cols);
@@ -75,9 +75,10 @@ function layoutCat() {
   const sp = Math.min(cw * .44, ch * .36) / Math.sqrt(maxc);
   labels.cat = [];
   NAMES.forEach((n, ci) => {
+    const of = all.filter(j => j.g === n);
     const row = Math.floor(ci / cols), inRow = Math.min(cols, 9 - row * cols), cx = left + (area - inRow * cw) / 2 + cw * (ci % cols) + cw / 2, cy = top + ch * row + ch / 2 - 18;
     let k = 0; for (const j of all) if (j.g === n) { k++; const a = k * 2.39996, r = sp * Math.sqrt(k); j.cx = cx + r * Math.cos(a); j.cy = cy + r * Math.sin(a) }
-    labels.cat.push({x: cx, y: cy + sp * Math.sqrt(counts[ci]) + 22, n: dn(n), c: counts[ci]});
+    labels.cat.push({x: cx, y: cy + sp * Math.sqrt(counts[ci]) + 22, n: dn(n), of});
   });
 }
 function layoutTime() {
@@ -88,7 +89,7 @@ function layoutTime() {
   for (const [col, list] of Object.entries(cols)) list.sort((a, b) => CI[a.g] - CI[b.g]).forEach((j, n) => {   // each day becomes a stacked bar by domain
     j.tx = left + col * colW + (n % per) * step + step / 2; j.ty = base - Math.floor(n / per) * step });
   for (let d = 0; d <= days; d += 7) { const dt = new Date(end - d * 864e5); labels.time.push({x: left + (days - d) * colW + colW / 2, y: base + 26, n: d === 0 ? "Today" : dt.toLocaleDateString("en-GB", {day: "numeric", month: "short"})}) }
-  labels.time.push({x: left + (days + 1) * colW + colW / 2, y: base + 26, n: "Earlier", c: (cols[days + 1] || []).length});
+  labels.time.push({x: left + (days + 1) * colW + colW / 2, y: base + 26, n: "Earlier", of: cols[days + 1] || []});
 }
 function layoutAll() { layoutMap(); layoutCat(); layoutTime() }
 const posOf = (j, m) => m === "map" ? [j.mx, j.my] : m === "cat" ? [j.cx, j.cy] : [j.tx, j.ty];
@@ -114,7 +115,9 @@ function snapTo(m) { for (const j of live()) { const [x, y] = posOf(j, m); j.x =
 function setLabels(show) {
   const box = $("labels"); box.replaceChildren(); labelsOn = show && view === "dots";
   if (!labelsOn) return;
+  const queued = new Set(incoming);   // counted at draw time: only offers that have landed, so the numbers match the panel's total
   for (const l of labels[mode] || []) {
+    if (l.of) l.c = l.of.reduce((k, j) => k + !queued.has(j), 0);
     const d = document.createElement("div"); d.className = "lab" + (l.side ? " left" : ""); d.style.left = l.x + "px"; d.style.top = l.y + "px";
     d.appendChild(Object.assign(document.createElement("b"), {textContent: l.n}));
     if (l.c !== undefined) d.appendChild(Object.assign(document.createElement("span"), {textContent: l.c.toLocaleString("en-GB") + " offers"}));
@@ -519,11 +522,14 @@ function idle() {
   else if (s.running) t = "Checking the three sites…";
   else if (s.last && !s.last.ok) { const err = String(s.last.error || "unknown error"); full = err;
     t = `Last check failed: ${err.length > 40 ? err.slice(0, 39) + "…" : err}` + (s.next_at ? ` · retrying at ${hhmm(s.next_at)}` : "") }
-  else if (s.last) { const when = ago(s.last.finished_at); t = (when ? `Last check ${when}` : "Live updates on") + (s.next_at ? ` · next at ${hhmm(s.next_at)}` : "") }
+  else if (s.last) { const when = ago(s.last.finished_at), warn = Array.isArray(s.last.warnings) ? s.last.warnings.map(String) : [];
+    const down = [...new Set(warn.map(w => w.split(":")[0].trim()).filter(Boolean))];   // "farojob: HTTP 403" -> farojob
+    t = (when ? `Last check ${when}` : "Live updates on") + (down.length ? ` · ${down.join(", ")} unreachable` : "") + (s.next_at ? ` · next at ${hhmm(s.next_at)}` : "");
+    if (warn.length) full = t + "\n" + warn.join("\n") }
   else if (!s.refresh) t = "Live updates off";
   else if (s.next_at) t = `First check at ${hhmm(s.next_at)}`;
   if (wait) t = `${wait} waiting` + (failing ? " · server unreachable" : s && s.running ? " · checking…" : "");   // keep it short while offers queue
-  el.textContent = t; el.title = full;
+  el.textContent = t; el.title = full || t;   // one line, cut with an ellipsis: hover shows it all
 }
 /* preferences: new-offer notices on/off, desk band shown/hidden (remembered) */
 const PREF = Object.assign({notif: true, desk: true}, JSON.parse(localStorage.getItem("khedma-pref") || "{}"));

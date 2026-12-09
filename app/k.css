@@ -160,12 +160,13 @@ body.intro #labels,body.intro .replay{opacity:0}
 
 /* ---------- the desk, now a band along the bottom ---------- */
 .strip{position:fixed;left:28px;right:28px;bottom:16px;height:92px;z-index:4;background:var(--paper);color:var(--paper-ink);display:grid;
-  grid-template-columns:118px minmax(0,1fr) 300px 210px;align-items:center;gap:22px;padding:0 22px;box-shadow:5px 6px 0 var(--edge),0 14px 30px rgba(0,0,0,.12);
+  grid-template-columns:clamp(142px,15vw,206px) minmax(0,1fr) 300px 210px;align-items:center;gap:22px;padding:0 22px;box-shadow:5px 6px 0 var(--edge),0 14px 30px rgba(0,0,0,.12);
   clip-path:polygon(0% 6px,3% 2px,6% 7px,9% 1px,12% 5px,15% 0,18% 6px,21% 2px,24% 7px,27% 1px,30% 5px,33% 2px,36% 7px,39% 0,42% 5px,45% 2px,48% 6px,51% 1px,54% 7px,57% 2px,60% 5px,63% 0,66% 6px,69% 2px,72% 7px,75% 1px,78% 5px,81% 2px,84% 6px,87% 0,90% 5px,93% 2px,96% 7px,100% 3px,100% 100%,0% 100%);
   transition:transform .7s cubic-bezier(.23,1,.32,1) .35s}
 body.intro .strip{transform:translateY(160%)}
 .strip .who .marker{font-size:16px}
-.strip .who small{display:block;font-size:12px;opacity:.6;margin-top:2px}
+.strip .who{min-width:0}
+.strip .who small{display:block;font-size:12px;opacity:.6;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .strip .read{min-width:0}
 .strip .read b{display:block;font-family:"Bricolage Grotesque";font-weight:800;font-size:18px;letter-spacing:-.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .strip .txt{font-size:13px;opacity:.85;white-space:nowrap;overflow:hidden;margin-top:3px;height:20px;line-height:20px}
