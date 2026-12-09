@@ -208,3 +208,52 @@ def test_run_once_refresh_systemexit_and_empty_errors(paths, exc, message):
     assert res["error"] == message
     assert res["total"] == 2  # last known classified row count
     assert paths.classified_csv.read_bytes() == before
+
+
+def test_run_once_reports_failed_sites_as_warnings(paths, capsys):
+    _write_jobs(paths.jobs_csv, ["a", "b", "c"])
+    _write_classified(paths.classified_csv, ["a", "b"])
+
+    def partly_failing():
+        print("[keejob] 1 new")
+        print("[farojob] FAILED: HTTP 403")
+        return {"keejob": 1, "farojob": 0}
+
+    res = pipeline.run_once(refresh=True, paths=paths, refresh_fn=partly_failing,
+                            classify_fn=fake_classify)
+
+    assert res["ok"] is True
+    assert res["warnings"] == ["farojob: HTTP 403"]
+    assert "[farojob] FAILED: HTTP 403" in capsys.readouterr().out  # still echoed to the log
+
+
+def test_run_once_warning_trimmed_and_empty_by_default(paths):
+    _write_jobs(paths.jobs_csv, ["a"])
+    _write_classified(paths.classified_csv, ["a"])
+
+    def long_failure():
+        print("[tanitjobs] FAILED: " + "x" * 200)
+        return {}
+
+    res = pipeline.run_once(refresh=True, paths=paths, refresh_fn=long_failure,
+                            classify_fn=fake_classify)
+    assert res["warnings"] == ["tanitjobs: " + "x" * 80]
+
+    res = pipeline.run_once(refresh=False, paths=paths, classify_fn=fake_classify)
+    assert res["warnings"] == []
+
+
+def test_main_loop_waits_minutes(monkeypatch):
+    monkeypatch.setattr(pipeline, "run_once", lambda refresh: {
+        "ok": True, "new_by_site": {}, "added": 0, "removed": 0, "total": 0,
+        "error": None, "finished_at": "now", "warnings": []})
+    slept = []
+
+    def fake_sleep(seconds):
+        slept.append(seconds)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(pipeline.time, "sleep", fake_sleep)
+    with pytest.raises(KeyboardInterrupt):
+        pipeline.main(["--loop", "45", "--no-refresh"])
+    assert slept == [45 * 60]

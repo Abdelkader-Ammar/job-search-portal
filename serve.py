@@ -154,7 +154,7 @@ class State:
         except (Exception, SystemExit) as e:  # run_once should not raise; keep the loop alive anyway
             last = {"ok": False, "new_by_site": {}, "added": 0, "removed": 0,
                     "total": len(self.jobs), "error": str(e) or type(e).__name__,
-                    "finished_at": _iso(_now())}
+                    "finished_at": _iso(_now()), "warnings": []}
         try:
             self.reload()
         except Exception as e:
@@ -171,7 +171,7 @@ class State:
             if self._stop.wait(delay):
                 return
             self.run_refresh()
-            delay = self.interval_min * 60
+            delay = max(1, self.interval_min) * 60
 
     def start(self) -> threading.Thread:
         t = threading.Thread(target=self._loop, name="khedma-refresh", daemon=True)
@@ -233,10 +233,17 @@ def make_server(port: int, paths: Paths = DEFAULT_PATHS, refresh: bool = True,
     return httpd, state
 
 
+def _minutes(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1 minute, got {value}")
+    return value
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--port", type=int, default=8000)
-    p.add_argument("--interval", type=int, default=45, metavar="MIN", help="minutes between refreshes")
+    p.add_argument("--interval", type=_minutes, default=45, metavar="MIN", help="minutes between refreshes")
     p.add_argument("--no-refresh", action="store_true", help="serve the current data only (no scraping)")
     args = p.parse_args(argv)
 

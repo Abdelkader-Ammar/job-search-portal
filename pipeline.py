@@ -1,7 +1,7 @@
 """Live pipeline for the portal: refresh offers, classify only the new ones, log arrivals.
 
     python pipeline.py               # one run: scrape new offers + classify + sync
-    python pipeline.py --loop 45     # repeat every 45 seconds
+    python pipeline.py --loop 45     # repeat every 45 minutes
     python pipeline.py --no-refresh  # classify / sync only (no network)
 
 Outputs:
@@ -9,8 +9,12 @@ Outputs:
     data/live/arrivals.json             {"seq": n, "items": [{seq, id, arrived_at, probs}]}
 """
 import argparse
+import contextlib
+import io
 import json
 import os
+import re
+import sys
 import time
 import warnings
 from dataclasses import dataclass
@@ -240,16 +244,64 @@ def _row_count(path: Path) -> int:
         return 0
 
 
+class _Tee(io.TextIOBase):
+    """Writes to the real stream (so logs still appear) and keeps a copy."""
+
+    def __init__(self, real):
+        self.real, self.copy = real, io.StringIO()
+
+    def write(self, text):
+        self.copy.write(text)
+        return self.real.write(text)
+
+    def flush(self):
+        self.real.flush()
+
+
+_FAILED_LINE = re.compile(r"\[(?P<site>[^\]]+)\]\s*FAILED:?\s*(?P<reason>.*)")
+WARNING_REASON_LEN = 80
+
+
+def _site_warnings(text: str) -> list[str]:
+    """'[farojob] FAILED: HTTP 403' lines printed by A's scraper -> ['farojob: HTTP 403']."""
+    out = []
+    for line in text.splitlines():
+        if "FAILED" not in line:
+            continue
+        m = _FAILED_LINE.search(line)
+        if m:
+            out.append(f"{m['site']}: {m['reason'].strip()[:WARNING_REASON_LEN]}")
+        else:
+            out.append(line.strip()[:WARNING_REASON_LEN])
+    return out
+
+
+def _call_and_watch(fn):
+    """Call fn() while echoing its stdout / stderr; return (result, warning lines)."""
+    out, err = _Tee(sys.stdout), _Tee(sys.stderr)
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            result = fn()
+    finally:
+        warnings_ = _site_warnings(out.copy.getvalue() + "\n" + err.copy.getvalue())
+    return result, warnings_
+
+
 def run_once(refresh: bool = True, paths: Paths = DEFAULT_PATHS, refresh_fn=None,
              classify_fn=classify) -> dict:
-    """One pipeline pass. Never raises: failures are reported in "ok" / "error"."""
+    """One pipeline pass. Never raises: failures are reported in "ok" / "error".
+
+    A's scraper catches a site's error, prints "[site] FAILED: ..." and carries on, so those
+    lines are collected into "warnings" (e.g. ["farojob: HTTP 403"]); the run itself stays ok.
+    """
     status = {"ok": False, "new_by_site": {}, "added": 0, "removed": 0, "total": 0,
-              "error": None, "finished_at": None}
+              "error": None, "finished_at": None, "warnings": []}
     try:
         if refresh:
             if refresh_fn is None:
                 from scraping.run_all import refresh_data as refresh_fn
-            status["new_by_site"] = dict(refresh_fn() or {})
+            counts, status["warnings"] = _call_and_watch(refresh_fn)
+            status["new_by_site"] = dict(counts or {})
         status.update(sync(paths.jobs_csv, paths.classified_csv, paths.arrivals_json,
                            classify_fn=classify_fn))
         status["ok"] = True
@@ -263,14 +315,16 @@ def run_once(refresh: bool = True, paths: Paths = DEFAULT_PATHS, refresh_fn=None
 def _report(status: dict) -> str:
     head = f"[{status['finished_at']}] " + ("ok" if status["ok"] else f"FAILED: {status['error']}")
     sites = ", ".join(f"{s} {n}" for s, n in status["new_by_site"].items())
+    warn = "; ".join(status.get("warnings") or [])
     return (f"{head} | new by site: {sites or '-'} | "
-            f"added {status['added']}, removed {status['removed']}, total {status['total']}")
+            f"added {status['added']}, removed {status['removed']}, total {status['total']}"
+            + (f" | warnings: {warn}" if warn else ""))
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--loop", type=float, metavar="SECONDS", default=None,
-                   help="repeat forever, sleeping SECONDS between runs")
+    p.add_argument("--loop", type=float, metavar="MIN", default=None,
+                   help="repeat forever, waiting MIN minutes between runs")
     p.add_argument("--no-refresh", action="store_true", help="skip scraping; classify / sync only")
     args = p.parse_args(argv)
 
@@ -279,7 +333,7 @@ def main(argv=None):
         print(_report(status), flush=True)
         if args.loop is None:
             return 0 if status["ok"] else 1
-        time.sleep(args.loop)
+        time.sleep(args.loop * 60)
 
 
 if __name__ == "__main__":

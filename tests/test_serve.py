@@ -183,3 +183,15 @@ def test_refresh_loop_survives_failure(paths, monkeypatch):
     state.run_refresh()
     assert state.status["last"]["ok"] is True
     assert calls == [True, True]
+
+
+@pytest.mark.parametrize("value", ["0", "-5"])
+def test_interval_must_be_positive(value, capsys, monkeypatch):
+    def no_server(*a, **k):
+        raise AssertionError("must fail at argument parsing, before any server starts")
+
+    monkeypatch.setattr(serve, "make_server", no_server)
+    with pytest.raises(SystemExit) as exc:
+        serve.main(["--interval", value, "--no-refresh"])
+    assert exc.value.code == 2
+    assert "--interval" in capsys.readouterr().err
