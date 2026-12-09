@@ -14,7 +14,7 @@ excludes test IDs and offers with the same normalized descriptions. Keep these
 test IDs for human-only evaluation labeling.
 
 `suggest.py` sends the pilot IDs, titles, and descriptions to `gemini-3.5-flash`
-using the nine categories in `partition.md`. It writes
+using the nine categories listed in the main README. It writes
 `data/labeled/pilot_review.csv` an entire validated batch at a time. Rerun the
 same command to resume an interrupted run; saved rows and existing human labels
 are preserved. Use `--batch-size 1` if a response hits its output limit.

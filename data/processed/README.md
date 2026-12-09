@@ -82,5 +82,5 @@ Tested: train 1884 / test 461 offers, 0 groups on both sides.
 
 ## Next: member B
 
-Label the offers with one of the categories from `partition.md` and save them to `data/labeled/jobs_labeled.csv`.
+Label the offers with one of the 9 categories listed in the main README and save them to `data/labeled/jobs_labeled.csv`.
 The model's input text is `title` + `description`.
