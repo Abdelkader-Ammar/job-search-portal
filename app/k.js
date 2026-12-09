@@ -435,10 +435,11 @@ addEventListener("keydown", e => { if (e.key === "Escape") $("sheet").classList.
 /* ---------- the desk ---------- */
 const sleep = ms => new Promise(r => setTimeout(r, reduce ? 0 : ms));
 function meterInit() { $("meter").replaceChildren(...NAMES.map((n, i) => Object.assign(document.createElement("i"), {style: `background:${COLS[i]}`, title: n}))) }
-// the model's real answer for this offer, in NAMES order (one-hot on its field if the arrival carries no probabilities)
+// the model's real answer for this offer, in NAMES order. Offers without the 9 probabilities (the replayed ones) get their
+// real top confidence on their field, the rest spread evenly over the other fields
 function probsOf(j) {
   if (j.probs && typeof j.probs === "object") { const p = NAMES.map(n => +j.probs[n] || 0); if (p.some(v => v > 0)) return p }
-  const p = NAMES.map(() => 0); p[CI[j.g]] = j.conf || 1; return p;
+  const top = j.conf > 0 ? j.conf : 1, p = NAMES.map(() => (1 - top) / (NAMES.length - 1)); p[CI[j.g]] = top; return p;
 }
 async function desk(j) {
   layoutAll();   // give the newcomer its place in every grouping
@@ -473,15 +474,18 @@ function settle(skip) {
   if (labelsOn) setLabels(true);
 }
 function toast(msg) { if (!PREF.notif) return; const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 3200) }
-let busy = false, reading = null;   // reading: the offer at the desk right now (not counted as waiting)
+let busy = false, reading = null, lastDesk = 0;   // reading: the offer at the desk right now (not counted as waiting)
+const REPLAY_GAP = 6000;   // the held-back offers come through one every 6 s; real arrivals go first, without waiting
 async function deskNext() {
-  const j = incoming.find(x => !x.live); if (!j || busy) return; busy = true; reading = j; idle();
+  if (busy) return;
+  const j = incoming.find(x => !x.live && !x.replay) || (Date.now() - lastDesk > REPLAY_GAP ? incoming.find(x => !x.live) : null);
+  if (!j) return; busy = true; reading = j; idle();
   try { await desk(j) }
   catch (e) {   // one bad offer must not block the queue: drop it (it shows on the next reload if it is valid)
     console.warn(`Khedma: offer ${j.i} could not go through the desk, skipped`, e);
     const at = incoming.indexOf(j); if (at >= 0) incoming.splice(at, 1); j.live = false; j.onland = null; j.f = null; $("strip").classList.add("waiting");
   }
-  finally { busy = false; reading = null; idle() }
+  finally { busy = false; reading = null; lastDesk = Date.now(); idle() }
 }
 // one offer at a time, only while the page is in view and no offer is open
 function deskLoop() { setInterval(() => { if (!document.hidden && !$("sheet").classList.contains("on")) deskNext() }, 1500) }
@@ -564,6 +568,7 @@ function init(d) {
   d.sort((a, b) => b.d.localeCompare(a.d));
   const now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   latest = d.length && d[0].d > today ? d[0].d : today;   // "today" is the reference for ages and the When view
+  incoming = d.splice(0, 24).reverse(); incoming.forEach(j => j.replay = true);   // the 24 newest come back through the desk, oldest first
   jobs = d;
   resize(); filtersUpdate(); meterInit(); moveKnob(); $("strip").classList.add("waiting"); idle();
   requestAnimationFrame(loop);
